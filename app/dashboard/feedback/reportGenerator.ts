@@ -71,10 +71,79 @@ export const generateUnifiedFeedbackReport = (
       });
   }
 
+  type LowPriorityCtx = {
+  scenarioId: string;
+  positivityScore: number;
+  expressivenessScore: number;
+  gazePercent?: number;
+  nodCount?: number;
+  dominantEmotion?: string;
+  yawnCount?: number;
+};
+
+const getLowPriorityDrill = ({
+  scenarioId,
+  positivityScore,
+  expressivenessScore,
+  gazePercent,
+  nodCount = 0,
+  dominantEmotion = "neutral",
+  yawnCount = 0,
+}: LowPriorityCtx): string => {
+  const gp = Math.round(gazePercent ?? 0);
+
+  // Scenario-specific, actionable drills that require no playback or key-moment UI.
+  switch (scenarioId) {
+    case "interview":
+      if (gp && gp < 70) {
+        return `Do a 60-second opener drill: state your name + role, then answer “Why this role?” while keeping your eyes on the webcam for the main sentence (target ~70% camera gaze; current ~${gp}%).`;
+      }
+      if (positivityScore < 55) {
+        return `Run a “smile sandwich” drill: 3–5s soft smile before the first sentence and a 2–3s soft smile after the last sentence in your opener. Keep it symmetric and light.`;
+      }
+      return `Try a “calm brow” drill: deliver your first two answers while relaxing jaw and forehead; if tension creeps in, pause one beat, inhale, and continue.`;
+
+    case "pitch":
+      if (expressivenessScore < 70) {
+        return `Mark three claim lines on a sticky note and perform a 90-second pitch run: add a light brow lift + micro-smile on each claim and look at the lens for the core clause.`;
+      }
+      return `Do the “ask emphasis” drill: practice your ask once with a clear pause before and after the ask, holding lens gaze during the ask sentence.`;
+
+    case "academic":
+      if (gp && gp < 60) {
+        return `Run a “definition sentence” drill: say one key definition and one result while holding a steady lens gaze for the full sentence (target ~60% camera gaze; current ~${gp}%).`;
+      }
+      return `Try the “figure callout” drill: when naming a variable/result, slightly open the mouth on the term and lift brows briefly to make emphasis clearer.`;
+
+    case "remote":
+      if (gp && gp < 75) {
+        return `Do a webcam-anchor drill: place a small dot near the lens and deliver a 45-second status update while keeping eyes on that dot for the important clause (target ~75% camera gaze; current ~${gp}%).`;
+      }
+      if (nodCount < 2) {
+        return `Practice active-listening reps: for 60 seconds, alternate 5s “listening” with 5s “speaking.” During listening, add tiny nods (2–3/min) and a micro-smile.`;
+      }
+      return `Open with a warmth primer: 3–5s soft smile + name check, then first sentence. This boosts presence on small video tiles.`;
+
+    default:
+      if (yawnCount > 0 || dominantEmotion === "sad") {
+        return `Energy reset drill: one deep inhale, sit tall, then a 30-second delivery with slightly higher facial energy (light brow lift + gentle smile on key phrase).`;
+      }
+      return `One-line retake drill: choose a single sentence and deliver it three times—first neutral, second with a light smile, third with brow lift—then keep the version that feels most natural.`;
+  }
+};
+
   actionItems.push({
-    priority: "low",
-    task: "Review your 'Key Moments' to see which expressions were most impactful and memorable."
-  });
+  priority: "low",
+  task: getLowPriorityDrill({
+    scenarioId,
+    positivityScore,
+    expressivenessScore,
+    gazePercent: detailed.gazePercent,
+    nodCount: detailed.nodCount,
+    dominantEmotion: backend.insights?.dominantEmotion,
+    yawnCount: detailed.yawnCount,
+  }),
+});
 
   if (actionItems.length === 0) {
     actionItems.push({
