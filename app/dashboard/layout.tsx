@@ -1,7 +1,9 @@
 //app/dashboard/layout.tsx
 "use client"
 
-import { useState,useEffect  } from "react"
+import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
+import { useAuth } from "@/contexts/AuthProvider"
 import { Sidebar } from "@/components/dashboard/sidebar"
 
 export default function DashboardLayout({
@@ -11,22 +13,16 @@ export default function DashboardLayout({
 }) {
   const [isCollapsed, setIsCollapsed] = useState(false)
 
+  const router = useRouter()
+  const { user, loading } = useAuth()
+
   useEffect(() => {
-    const originalError = console.error;
-    const newError = (...args: any[]) => {
-      if (typeof args[0] === 'string' && args[0].includes('Created TensorFlow Lite XNNPACK delegate for CPU')) {
+    if (!loading && !user) router.replace("/auth/login")
+  }, [loading, router, user])
 
-        return;
-      }
-      originalError(...args);
-    };
-
-    console.error = newError;
-
-    return () => {
-      console.error = originalError;
-    };
-  }, []);
+  if (loading || !user) {
+    return <p className="p-6" role="status">{loading ? "Loading your account…" : "Redirecting to sign in…"}</p>
+  }
 
   return (
     <div className="flex h-screen bg-background">

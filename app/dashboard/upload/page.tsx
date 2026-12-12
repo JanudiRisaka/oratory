@@ -33,6 +33,7 @@ export default function UploadPage() {
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = "";
     if (!file) return;
 
     if (!file.type.startsWith("video/")) {
@@ -44,8 +45,6 @@ export default function UploadPage() {
     setUploadScenario(scenarios[0].id);
     setUploadGoals([...scenarios[0].suggestedGoals]);
     setShowUploadDialog(true);
-
-    event.target.value = "";
   };
 
   const handleSubmitForAnalysis = async () => {
@@ -57,9 +56,9 @@ export default function UploadPage() {
     try {
       toast.info("Starting Analysis", { description: "This may take a minute depending on the video length..." });
 
-      const { backendReport, detailedReport } = await processUploadedVideo(fileToUpload);
+      const backendReport = await processUploadedVideo(fileToUpload);
 
-      const unifiedReport = generateUnifiedFeedbackReport(backendReport, detailedReport, uploadGoals, uploadScenario);
+      const unifiedReport = generateUnifiedFeedbackReport(backendReport, null, uploadGoals, uploadScenario);
 
       const dataToSave: Omit<FeedbackHistoryItem, 'id' | 'createdAt'> = {
 
@@ -82,8 +81,9 @@ export default function UploadPage() {
       localStorage.setItem("newlyCompletedSessionId", newSessionId);
       router.push('/dashboard/feedback');
 
-    } catch (error: any) {
-      toast.error("Analysis Failed", { description: error.message || "Could not process the video." });
+    } catch (error) {
+      const description = error instanceof Error ? error.message : "Could not process the video.";
+      toast.error("Analysis Failed", { description });
       setIsAnalyzing(false);
       setFileToUpload(null);
     }

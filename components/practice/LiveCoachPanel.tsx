@@ -104,7 +104,7 @@ export function LiveCoachPanel({ isSessionActive, feedbackData }: LiveCoachPanel
               </motion.p>
             ) : (
               <motion.p key="no-tip" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-sm text-muted-foreground">
-                You're doing great! Keep going 👏
+                You&apos;re doing great! Keep going 👏
               </motion.p>
             )}
           </AnimatePresence>

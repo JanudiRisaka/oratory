@@ -30,7 +30,7 @@ const storage: FirebaseStorage = getStorage(app);
 
 let analyticsInstance: Analytics | undefined;
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && firebaseConfig.measurementId) {
   isAnalyticsSupported().then((supported) => {
     if (supported) {
       analyticsInstance = getAnalytics(app);

@@ -126,15 +126,14 @@ function classifyEmotionFromBlendshapes(blendshapes: Category[]): number[] {
   // Yawning is primarily defined by a wide-open jaw
   const yawnScore = jawOpen > 0.7 ? jawOpen : 0;
 
-  // Create a raw scores array matching the NEW EMOTION_LABELS order
-  // Note: We removed fear, disgust, and angry, and added yawning.
-  const scores = [happyScore, sadScore, surpriseScore, 0.15, yawnScore]; // Add a base for neutral
+  // Match the order of EMOTION_LABELS.
+  const scores = [happyScore, 0.15, sadScore, surpriseScore, yawnScore];
 
   // If yawning is detected, suppress other emotions to make it dominant
   if (yawnScore > 0.7) {
       scores[0] *= 0.1; // Suppress happy
-      scores[1] *= 0.1; // Suppress sad
-      scores[2] *= 0.1; // Suppress surprise
+      scores[2] *= 0.1; // Suppress sad
+      scores[3] *= 0.1; // Suppress surprise
   }
 
   // Softmax function to convert scores to probabilities
@@ -636,12 +635,12 @@ this.captureCooldowns = { lastCaptureTime: 0 };
     };
   }
 
-  public getBackendReport(): BackendReport {
-        const durationSec = this.sessionStartTime > 0 ? (performance.now() - this.sessionStartTime) / 1000 : 0;
-        const fps = this.totalFrames / durationSec || FRAMES_PER_SECOND;
+  public getBackendReport(video?: { durationSec: number; fps: number }): BackendReport {
         if (!this.timeline.length) {
-            return { error: "No data in timeline" } as any;
+            throw new Error("No face was detected. Keep your face visible to the camera and try again.");
         }
+        const durationSec = video?.durationSec ?? (this.sessionStartTime > 0 ? (performance.now() - this.sessionStartTime) / 1000 : 0);
+        const fps = video?.fps ?? ((durationSec > 0 && this.totalFrames / durationSec) || FRAMES_PER_SECOND);
 
         const labels = this.timeline.map(item => item.label);
         const counts = new Counter(labels);
@@ -649,7 +648,7 @@ this.captureCooldowns = { lastCaptureTime: 0 };
             Object.entries(counts.values).map(([label, count]) => [label, (count as number) / fps])
         );
 
-        const positivityScore = durationSec > 0 ? ((durationsSec['happy'] || 0) / durationSec) * 100 : 0;
+        const positivityScore = durationSec > 0 ? Math.min(100, ((durationsSec['happy'] || 0) / durationSec) * 100) : 0;
         const negativeTime = (durationsSec['fear'] || 0) + (durationsSec['sad'] || 0);
         const steadinessScore = durationSec > 0 ? Math.max(0, (1 - negativeTime / durationSec) * 100) : 0;
         const expressivenessScore = Math.min(100, (calculateStdDev(this.smileScores) + calculateStdDev(this.browFurrowScores)) * 500);

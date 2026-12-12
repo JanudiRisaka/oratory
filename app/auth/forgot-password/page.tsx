@@ -74,14 +74,14 @@ export default function ForgotPasswordPage() {
                 Check Your Email
               </CardTitle>
               <CardDescription className="text-brand-600 dark:text-brand-300">
-                We've sent a password reset link to <strong>{email}</strong>
+                We&apos;ve sent a password reset link to <strong>{email}</strong>
               </CardDescription>
             </CardHeader>
 
             <CardContent className="space-y-6">
               <div className="text-center space-y-4">
                 <p className="text-sm text-brand-600 dark:text-brand-300">
-                  Didn't receive the email? Check your spam folder or try again.
+                  Didn&apos;t receive the email? Check your spam folder or try again.
                 </p>
 
                 <div className="space-y-3">
@@ -134,7 +134,7 @@ export default function ForgotPasswordPage() {
               Forgot Password?
             </CardTitle>
             <CardDescription className="text-center text-brand-600 dark:text-brand-300">
-              Enter your email address and we'll send you a link to reset your password
+              Enter your email address and we&apos;ll send you a link to reset your password
             </CardDescription>
           </CardHeader>
 

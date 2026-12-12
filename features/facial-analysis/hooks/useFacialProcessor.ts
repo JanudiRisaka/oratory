@@ -1,121 +1,142 @@
-// features/facial-analysis/hooks/useFacialProcessor.ts
+import { useCallback, useState, useEffect, useRef } from "react";
+import { FaceLandmarker, FilesetResolver, type FaceLandmarkerResult } from "@mediapipe/tasks-vision";
+import type { AnalysisEngine } from "../engine/AnalysisEngine";
+import { visionWasmPath } from "../visionAssets";
 
-import { useState, useEffect, useRef } from 'react';
-import { FaceLandmarker, FilesetResolver, FaceLandmarkerResult } from "@mediapipe/tasks-vision";
-import { AnalysisEngine } from '@/features/facial-analysis/engine/AnalysisEngine';
+let landmarkerPromise: Promise<FaceLandmarker> | undefined;
 
-let faceLandmarker: FaceLandmarker | undefined = undefined;
+function loadLandmarker() {
+  landmarkerPromise ??= FilesetResolver.forVisionTasks(visionWasmPath).then(async fileset => {
+    const options = {
+      baseOptions: {
+        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+      },
+      outputFaceBlendshapes: true,
+      outputFacialTransformationMatrixes: true,
+      runningMode: "VIDEO" as const,
+      numFaces: 1,
+    };
+    try {
+      return await FaceLandmarker.createFromOptions(fileset, {
+        ...options,
+        baseOptions: { ...options.baseOptions, delegate: "GPU" },
+      });
+    } catch {
+      return FaceLandmarker.createFromOptions(fileset, options);
+    }
+  }).catch(error => {
+    landmarkerPromise = undefined;
+    throw error;
+  });
+  return landmarkerPromise;
+}
 
-let frameCounter = 0;
-const ANALYSIS_INTERVAL = 2;
 export function useFacialProcessor(
   videoRef: React.RefObject<HTMLVideoElement | null>,
-  analysisEngineRef: React.RefObject<AnalysisEngine | null>
+  analysisEngineRef: React.RefObject<AnalysisEngine | null>,
 ) {
-  const [isLoaded, setIsLoaded] = useState(false);
+  const [landmarker, setLandmarker] = useState<FaceLandmarker | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [latestResult, setLatestResult] = useState<FaceLandmarkerResult | null>(null);
-
   const [isProcessing, setIsProcessing] = useState(false);
-  const requestRef = useRef<number | null>(null);
-  let lastVideoTime = -1;
+  const [isCameraStarting, setIsCameraStarting] = useState(false);
+  const streamRef = useRef<MediaStream | null>(null);
+  const cameraRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const createFaceLandmarker = async () => {
-      try {
-        const filesetResolver = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm");
-        faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
-          baseOptions: {
-            modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,
-            delegate: "GPU",
-          },
-          outputFaceBlendshapes: true,
-          outputFacialTransformationMatrixes: true,
-          runningMode: "VIDEO",
-          numFaces: 1,
-        });
-        setIsLoaded(true);
-      } catch (e: any) {
-        setError("AI model failed to load. Please check your network or browser settings.");
-      }
+    let mounted = true;
+    loadLandmarker().then(model => {
+      if (mounted) setLandmarker(model);
+    }).catch(() => {
+      if (mounted) setError("The facial analysis model could not load. Check your connection and reload the page.");
+    });
+    return () => {
+      mounted = false;
+      cameraRequest.current?.abort();
+      cameraRequest.current = null;
+      streamRef.current?.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
     };
-    if (!faceLandmarker) createFaceLandmarker();
-    else setIsLoaded(true);
   }, []);
 
   const startProcessing = async () => {
-    if (isProcessing || !isLoaded || !videoRef.current) return;
+    const video = videoRef.current;
+    if (cameraRequest.current || streamRef.current || !landmarker || !video) return;
+
+    const request = new AbortController();
+    cameraRequest.current = request;
+    setIsCameraStarting(true);
     setError(null);
     try {
-      const constraints = { video: { width: { ideal: 640 }, height: { ideal: 480 } } };
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      videoRef.current.srcObject = stream;
-      videoRef.current.addEventListener("loadeddata", () => {
-        setIsProcessing(true);
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 } },
       });
-    } catch (err) {
-      setError("Webcam access was denied. Please grant permission.");
+      if (request.signal.aborted || videoRef.current !== video) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      video.srcObject = stream;
+      streamRef.current = stream;
+      setIsProcessing(true);
+    } catch {
+      if (!request.signal.aborted) setError("Could not access the camera. Check your browser permissions and try again.");
+    } finally {
+      if (cameraRequest.current === request) {
+        cameraRequest.current = null;
+        setIsCameraStarting(false);
+      }
     }
   };
 
-  const stopProcessing = () => {
-    if (!isProcessing || !videoRef.current) return;
-    const stream = videoRef.current.srcObject as MediaStream;
-    if (stream) {
-      stream.getTracks().forEach(track => track.stop());
-      videoRef.current.srcObject = null;
-    }
+  const stopProcessing = useCallback(() => {
+    cameraRequest.current?.abort();
+    cameraRequest.current = null;
+    streamRef.current?.getTracks().forEach(track => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
     setIsProcessing(false);
+    setIsCameraStarting(false);
     setLatestResult(null);
-  };
+  }, [videoRef]);
 
   useEffect(() => {
+    if (!isProcessing || !landmarker) return;
+
+    let requestId: number;
+    let lastVideoTime = -1;
+    let frameCount = 0;
     const predictWebcam = () => {
-      if (!videoRef.current || !faceLandmarker || !analysisEngineRef.current) {
-        requestRef.current = requestAnimationFrame(predictWebcam);
-        return;
-      }
       const video = videoRef.current;
-      if (video.paused || video.ended || video.readyState < 3) {
-        requestRef.current = requestAnimationFrame(predictWebcam);
-        return;
-      }
-
-      frameCounter++;
-
-      if (video.currentTime !== lastVideoTime) {
+      const engine = analysisEngineRef.current;
+      if (video && engine && !video.paused && !video.ended && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
         lastVideoTime = video.currentTime;
-
-        if (frameCounter % ANALYSIS_INTERVAL === 0) {
-          const results = faceLandmarker.detectForVideo(video, performance.now());
-          analysisEngineRef.current.processFrame(results);
-          setLatestResult(results);
+        frameCount++;
+        if (frameCount % 2 === 0) {
+          try {
+            const results = landmarker.detectForVideo(video, performance.now());
+            engine.processFrame(results);
+            setLatestResult(results);
+          } catch {
+            stopProcessing();
+            setError("Facial analysis stopped. Turn the camera on to try again.");
+            return;
+          }
         }
       }
-      requestRef.current = requestAnimationFrame(predictWebcam);
+      requestId = requestAnimationFrame(predictWebcam);
     };
 
-    if (isProcessing && isLoaded) {
-      predictWebcam();
-    } else {
-      if (requestRef.current) {
-        cancelAnimationFrame(requestRef.current);
-      }
-    }
-
-    return () => {
-      if (requestRef.current) {
-        cancelAnimationFrame(requestRef.current);
-      }
-    };
-  }, [isProcessing, isLoaded, videoRef, analysisEngineRef]);
+    requestId = requestAnimationFrame(predictWebcam);
+    return () => cancelAnimationFrame(requestId);
+  }, [isProcessing, landmarker, videoRef, analysisEngineRef, stopProcessing]);
 
   return {
-      isLoaded,
-      error,
-      latestResult,
-      isProcessing,
-      startProcessing,
-      stopProcessing
+    isLoaded: landmarker !== null,
+    error,
+    latestResult,
+    isProcessing,
+    isCameraStarting,
+    startProcessing,
+    stopProcessing,
   };
 }
