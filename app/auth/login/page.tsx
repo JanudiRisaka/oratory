@@ -1,6 +1,6 @@
 "use client"
 
-import { useState , useEffect } from "react"
+import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
@@ -8,21 +8,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Separator } from "@/components/ui/separator"
 import {
   Eye,
   EyeOff,
   Mic,
   Mail,
   Lock,
-  ArrowRight,
-  Chrome,
-  Github,
-  Apple
+  ArrowRight
 } from "lucide-react"
 
 // Firebase auth
-import { signInWithEmailAndPassword } from "firebase/auth";
+import { browserLocalPersistence, browserSessionPersistence, setPersistence, signInWithEmailAndPassword } from "firebase/auth";
+import { FirebaseError } from "firebase/app";
 import { auth } from "@/lib/firebase/firebaseConfig";
 
 export default function LoginPage() {
@@ -31,33 +28,23 @@ export default function LoginPage() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [rememberMe, setRememberMe] = useState(false);
-  const [formData, setFormData] = useState({
-    email: "",
-    password: "",
-    rememberMe: false
-  })
   const [error, setError] = useState<string | null>(null);
-  const router = useRouter()
-console.log("LoginPage initial render - email:", email, "password:", password);
-useEffect(() => {
-  console.log("LoginPage Mounted - Initial Email State:", email);
-  console.log("LoginPage Mounted - Initial Password State:", password);
-}, []);
-const handleSubmit = async (e: React.FormEvent) => {
+  const router = useRouter();
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setError(null);
 
     try {
-      const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      console.log("User signed in:", userCredential.user);
-
-      router.push("/dashboard");
-    } catch (err: any) {
-      console.error("Firebase login error:", err);
-      if (err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
+      await setPersistence(auth, rememberMe ? browserLocalPersistence : browserSessionPersistence);
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+      router.replace("/dashboard");
+    } catch (err) {
+      const code = err instanceof FirebaseError ? err.code : undefined;
+      if (code === 'auth/user-not-found' || code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
         setError("Invalid email or password. Please try again.");
-      } else if (err.code === 'auth/invalid-email') {
+      } else if (code === 'auth/invalid-email') {
         setError("Please enter a valid email address.");
       } else {
         setError("An unexpected error occurred. Please try again.");
@@ -65,18 +52,6 @@ const handleSubmit = async (e: React.FormEvent) => {
     } finally {
       setIsLoading(false);
     }
-  };
-
-const handleSocialLogin = (provider: string) => {
-    setIsLoading(true);
-    setError(null);
-    console.log(`Attempting social login with ${provider}`);
-
-    setTimeout(() => {
-      setIsLoading(false);
-     
-      alert(`Social login with ${provider} not yet implemented.`);
-    }, 1000);
   };
 
   return (
@@ -110,47 +85,9 @@ const handleSocialLogin = (provider: string) => {
           </CardHeader>
 
           <CardContent className="space-y-6">
-            {/* Social Login
-            <div className="grid grid-cols-3 gap-3">
-              <Button
-                variant="outline"
-                onClick={() => handleSocialLogin("google")}
-                disabled={isLoading}
-                className="border-brand-200 hover:bg-brand-50 hover:border-brand-300 dark:border-brand-700 dark:hover:bg-brand-800"
-              >
-                <Chrome className="w-4 h-4" />
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => handleSocialLogin("github")}
-                disabled={isLoading}
-                className="border-brand-200 hover:bg-brand-50 hover:border-brand-300 dark:border-brand-700 dark:hover:bg-brand-800"
-              >
-                <Github className="w-4 h-4" />
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => handleSocialLogin("apple")}
-                disabled={isLoading}
-                className="border-brand-200 hover:bg-brand-50 hover:border-brand-300 dark:border-brand-700 dark:hover:bg-brand-800"
-              >
-                <Apple className="w-4 h-4" />
-              </Button>
-            </div>
-
-            <div className="relative">
-              <div className="absolute inset-0 flex items-center">
-                <Separator className="w-full bg-brand-200 dark:bg-brand-700" />
-              </div>
-              <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-white dark:bg-brand-900 px-2 text-brand-500 dark:text-brand-400">
-                  Or continue with email
-                </span>
-              </div>
-            </div> */}
-
             {/* Login Form */}
             <form onSubmit={handleSubmit} className="space-y-4">
+              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
               <div className="space-y-2">
                 <Label htmlFor="email" className="text-brand-700 dark:text-brand-200">
                   Email Address
@@ -160,6 +97,7 @@ const handleSocialLogin = (provider: string) => {
                   <Input
                     id="email"
                     type="email"
+                    autoComplete="email"
                     placeholder="Enter your email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -178,6 +116,7 @@ const handleSocialLogin = (provider: string) => {
                   <Input
                     id="password"
                     type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
                     placeholder="Enter your password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -190,6 +129,7 @@ const handleSocialLogin = (provider: string) => {
                     size="sm"
                     className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent text-brand-400 hover:text-brand-600"
                     onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </Button>
@@ -201,7 +141,7 @@ const handleSocialLogin = (provider: string) => {
                   <Checkbox
                     id="remember"
                     checked={rememberMe}
-                    onCheckedChange={(checked) => setRememberMe(checked as boolean)}
+                    onCheckedChange={(checked) => setRememberMe(checked === true)}
                     className="border-brand-300 data-[state=checked]:bg-brand-600 data-[state=checked]:border-brand-600"
                   />
                   <Label htmlFor="remember" className="text-sm text-brand-600 dark:text-brand-300">
@@ -238,7 +178,7 @@ const handleSocialLogin = (provider: string) => {
             {/* Sign Up Link */}
             <div className="text-center pt-4 border-t border-brand-200 dark:border-brand-700">
               <p className="text-sm text-brand-600 dark:text-brand-300">
-                Don't have an account?{" "}
+                Don&apos;t have an account?{" "}
                 <Link
                   href="/auth/register"
                   className="font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300 hover:underline"

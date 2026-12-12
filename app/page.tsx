@@ -218,7 +218,7 @@ export default function HomePage() {
                   ))}
                 </div>
                 <CardDescription className="text-base italic text-brand-600 dark:text-brand-300">
-                  "{testimonial.content}"
+                  &quot;{testimonial.content}&quot;
                 </CardDescription>
               </CardHeader>
               <CardContent>

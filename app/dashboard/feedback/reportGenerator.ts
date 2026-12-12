@@ -1,9 +1,10 @@
 // app/dashboard/feedback/reportGenerator.ts
-import { BackendReport, DetailedReport, UnifiedFeedbackData } from "@/features/facial-analysis/types";
+import { getGoalLabel, goalTooltips } from "@/app/config/practiceConfig";
+import type { BackendReport, DetailedReport, UnifiedFeedbackData } from "@/features/facial-analysis/types";
 
 export const generateUnifiedFeedbackReport = (
   backend: BackendReport,
-  detailed: DetailedReport,
+  detailed: DetailedReport | null,
   selectedGoals: string[],
   scenarioId: string
 ): UnifiedFeedbackData => {
@@ -14,8 +15,8 @@ export const generateUnifiedFeedbackReport = (
 
   const weights: { [key: string]: { positivity: number, steadiness: number, expressiveness: number } } = {
     interview: { positivity: 0.3, steadiness: 0.5, expressiveness: 0.2 },
-    pitch:     { positivity: 0.5, steadiness: 0.2, expressiveness: 0.3 },
-    academic:  { positivity: 0.1, steadiness: 0.6, expressiveness: 0.3 },
+    presentation: { positivity: 0.35, steadiness: 0.25, expressiveness: 0.4 },
+    comedy: { positivity: 0.3, steadiness: 0.2, expressiveness: 0.5 },
     general:   { positivity: 0.4, steadiness: 0.4, expressiveness: 0.2 },
   };
   const scenarioWeights = weights[scenarioId] || weights.general;
@@ -28,11 +29,13 @@ export const generateUnifiedFeedbackReport = (
 
   const keyInsights = [
     `Your scenario-weighted performance score was ${overallScore}%.`,
-    `Your primary detected emotion was '${backend.insights?.dominantEmotion ?? "neutral"}' with ${Math.round(backend.aggregates.meanConfidence * 100)}% AI confidence.`,
-    `You used ${detailed.nodCount} affirmative head nods during the session.`,
+    `The most frequent expression label was '${backend.insights?.dominantEmotion ?? "neutral"}'. Average prediction confidence across analyzed frames was ${Math.round(backend.aggregates.meanConfidence * 100)}%.`,
     `Your positivity score was ${positivityScore}%, reflecting your use of positive expressions like smiling.`
   ];
-   if (detailed.yawnCount > 0) {
+  if (detailed) {
+    keyInsights.push(`Head nods detected during the session: ${detailed.nodCount}.`);
+  }
+  if (detailed && detailed.yawnCount > 0) {
     const yawnText = detailed.yawnCount === 1 ? "1 yawn" : `${detailed.yawnCount} yawns`;
     keyInsights.push(`The AI detected ${yawnText}, which can signal fatigue or disinterest to an audience.`);
   }
@@ -64,7 +67,7 @@ export const generateUnifiedFeedbackReport = (
       task: "Increase your facial expressiveness. Try practicing in front of a mirror and exaggerating your expressions to match your key points."
     });
   }
-  if (detailed.gazePercent && detailed.gazePercent < 70) {
+  if (detailed?.gazePercent !== undefined && detailed.gazePercent < 70) {
       actionItems.push({
           priority: "medium",
           task: "Improve your camera eye contact. Place a sticky note next to your webcam as a reminder to look at the lens, not the screen."
@@ -76,7 +79,6 @@ export const generateUnifiedFeedbackReport = (
   positivityScore: number;
   expressivenessScore: number;
   gazePercent?: number;
-  nodCount?: number;
   dominantEmotion?: string;
   yawnCount?: number;
 };
@@ -86,7 +88,6 @@ const getLowPriorityDrill = ({
   positivityScore,
   expressivenessScore,
   gazePercent,
-  nodCount = 0,
   dominantEmotion = "neutral",
   yawnCount = 0,
 }: LowPriorityCtx): string => {
@@ -95,7 +96,7 @@ const getLowPriorityDrill = ({
   // Scenario-specific, actionable drills that require no playback or key-moment UI.
   switch (scenarioId) {
     case "interview":
-      if (gp && gp < 70) {
+      if (gazePercent !== undefined && gp < 70) {
         return `Do a 60-second opener drill: state your name + role, then answer “Why this role?” while keeping your eyes on the webcam for the main sentence (target ~70% camera gaze; current ~${gp}%).`;
       }
       if (positivityScore < 55) {
@@ -103,26 +104,14 @@ const getLowPriorityDrill = ({
       }
       return `Try a “calm brow” drill: deliver your first two answers while relaxing jaw and forehead; if tension creeps in, pause one beat, inhale, and continue.`;
 
-    case "pitch":
+    case "presentation":
       if (expressivenessScore < 70) {
         return `Mark three claim lines on a sticky note and perform a 90-second pitch run: add a light brow lift + micro-smile on each claim and look at the lens for the core clause.`;
       }
       return `Do the “ask emphasis” drill: practice your ask once with a clear pause before and after the ask, holding lens gaze during the ask sentence.`;
 
-    case "academic":
-      if (gp && gp < 60) {
-        return `Run a “definition sentence” drill: say one key definition and one result while holding a steady lens gaze for the full sentence (target ~60% camera gaze; current ~${gp}%).`;
-      }
-      return `Try the “figure callout” drill: when naming a variable/result, slightly open the mouth on the term and lift brows briefly to make emphasis clearer.`;
-
-    case "remote":
-      if (gp && gp < 75) {
-        return `Do a webcam-anchor drill: place a small dot near the lens and deliver a 45-second status update while keeping eyes on that dot for the important clause (target ~75% camera gaze; current ~${gp}%).`;
-      }
-      if (nodCount < 2) {
-        return `Practice active-listening reps: for 60 seconds, alternate 5s “listening” with 5s “speaking.” During listening, add tiny nods (2–3/min) and a micro-smile.`;
-      }
-      return `Open with a warmth primer: 3–5s soft smile + name check, then first sentence. This boosts presence on small video tiles.`;
+    case "comedy":
+      return "Run a setup and punchline three times, varying your expression at the punchline on each take.";
 
     default:
       if (yawnCount > 0 || dominantEmotion === "sad") {
@@ -132,25 +121,20 @@ const getLowPriorityDrill = ({
   }
 };
 
+  const focusGoal = selectedGoals.find(goal => Object.hasOwn(goalTooltips, goal)) as keyof typeof goalTooltips | undefined;
   actionItems.push({
   priority: "low",
-  task: getLowPriorityDrill({
+  task: focusGoal ? `${getGoalLabel(focusGoal)}. ${goalTooltips[focusGoal]}` : getLowPriorityDrill({
     scenarioId,
     positivityScore,
     expressivenessScore,
-    gazePercent: detailed.gazePercent,
-    nodCount: detailed.nodCount,
+    gazePercent: detailed?.gazePercent,
     dominantEmotion: backend.insights?.dominantEmotion,
-    yawnCount: detailed.yawnCount,
+    yawnCount: detailed?.yawnCount,
   }),
 });
 
-  if (actionItems.length === 0) {
-    actionItems.push({
-      priority: "medium",
-      task: "Excellent session! For your next practice, try a different scenario to challenge yourself in a new context."
-    });
-  }
+  const durationSeconds = Math.round(backend.durationSec);
 
   return {
     overallScore,
@@ -158,8 +142,8 @@ const getLowPriorityDrill = ({
     steadinessScore,
     expressivenessScore,
     date: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-    session: "Your Latest Practice Session",
-    duration: `${Math.floor(backend.durationSec / 60).toString().padStart(2, '0')}:${Math.round(backend.durationSec % 60).toString().padStart(2, '0')}`,
+    session: detailed ? "Live Practice Session" : "Uploaded Recording",
+    duration: `${Math.floor(durationSeconds / 60).toString().padStart(2, '0')}:${(durationSeconds % 60).toString().padStart(2, '0')}`,
     keyInsights,
     actionItems: actionItems.slice(0, 3), // Return the top 3 most relevant action items
   };

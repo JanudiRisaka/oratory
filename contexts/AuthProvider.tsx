@@ -24,27 +24,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setLoading(false);
-      console.log("Auth State Changed, User:", currentUser?.email || "No User");
     });
 
     return () => unsubscribe();
   }, []);
 
   const logout = async () => {
-    setLoading(true);
-    try {
-      await firebaseSignOut(auth);
-
-      console.log("User logged out successfully");
-      router.push('/login');
-    } catch (error) {
-      console.error("Error signing out: ", error);
-
-    } finally {
-
-    }
+    await firebaseSignOut(auth);
+    router.replace('/auth/login');
   };
-
 
   return (
     <AuthContext.Provider value={{ user, loading, logout }}>

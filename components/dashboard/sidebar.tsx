@@ -23,6 +23,8 @@ import {
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { ThemeToggle } from "./theme-toggle"
+import { useAuth } from "@/contexts/AuthProvider"
+import { toast } from "sonner"
 
 const navigation = [
   { name: "Practice", href: "/dashboard", icon: Camera },
@@ -44,6 +46,18 @@ interface SidebarProps {
 
 export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
   const pathname = usePathname()
+  const { logout } = useAuth()
+  const [isSigningOut, setIsSigningOut] = useState(false)
+
+  const handleLogout = async () => {
+    setIsSigningOut(true)
+    try {
+      await logout()
+    } catch {
+      toast.error("Could not sign out. Please try again.")
+      setIsSigningOut(false)
+    }
+  }
 
   return (
     <div className={cn(
@@ -100,9 +114,11 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
           {!isCollapsed && <span className="text-sm text-brand-600 dark:text-brand-300">Theme</span>}
           <ThemeToggle />
         </div>
-        <Link href="/auth/login">
-          <Button
+        <Button
             variant="ghost"
+            onClick={handleLogout}
+            disabled={isSigningOut}
+            aria-label="Log out"
             className={cn(
               "w-full justify-start text-brand-600 hover:text-brand-700 hover:bg-brand-100 dark:text-brand-300 dark:hover:text-brand-200 dark:hover:bg-brand-800",
               isCollapsed && "justify-center"
@@ -110,8 +126,7 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
           >
             <LogOut className="w-5 h-5 flex-shrink-0" />
             {!isCollapsed && <span className="ml-3">Logout</span>}
-          </Button>
-        </Link>
+        </Button>
       </div>
     </div>
   )

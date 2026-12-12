@@ -2,11 +2,13 @@
 
 import { FaceDetector, FilesetResolver } from "@mediapipe/tasks-vision";
 import { InferenceSession, Tensor, env as ortEnv } from "onnxruntime-web";
+import { visionWasmPath } from "../visionAssets";
 import { AnalysisEngine } from "./AnalysisEngine";
-import type { BackendReport, DetailedReport } from "@/features/facial-analysis/types";
+import type { BackendReport } from "@/features/facial-analysis/types";
 
 let emotionSession: InferenceSession | undefined = undefined;
 let faceDetector: FaceDetector | undefined = undefined;
+let initialization: Promise<void> | undefined;
 
 const EMOTION_LABELS = ['happy', 'neutral', 'sad', 'surprise', 'yawning'];
 const MODEL_INPUT_SHAPE = [224, 224];
@@ -20,6 +22,7 @@ async function initializeModels() {
     console.log("Initializing ONNX session (single model) and face detector...");
 
     ortEnv.wasm.wasmPaths = "/wasm/";
+    ortEnv.wasm.numThreads = 1;
 
     const sessionOptions: InferenceSession.SessionOptions = {
       executionProviders: ['webgpu', 'webgl', 'wasm'],
@@ -29,21 +32,18 @@ async function initializeModels() {
 
     const [session, detector] = await Promise.all([
       InferenceSession.create(modelPath, sessionOptions),
-      FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm")
+      FilesetResolver.forVisionTasks(visionWasmPath)
         .then(resolver => FaceDetector.createFromOptions(resolver, {
             baseOptions: { modelAssetPath: `https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite` },
             runningMode: "IMAGE"
         }))
     ]);
 
-    emotionSession = session;
-    faceDetector = detector;
-    console.log(`ONNX session initialized with provider: ${sessionOptions.executionProviders?.[0]}`);
-
     const dummyInput = new Tensor('float32', new Float32Array(1 * 3 * MODEL_INPUT_SHAPE[0] * MODEL_INPUT_SHAPE[1]), [1, 3, ...MODEL_INPUT_SHAPE]);
     const inputName = session.inputNames[0];
     await session.run({ [inputName]: dummyInput });
-    console.log("ONNX model warm-up complete.");
+    emotionSession = session;
+    faceDetector = detector;
 
   } catch (e) {
     console.error("Failed to initialize models:", e);
@@ -51,10 +51,40 @@ async function initializeModels() {
   }
 }
 
+function waitForVideo(
+  video: HTMLVideoElement,
+  event: "loadeddata" | "seeked",
+  start: () => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const finish = (error?: Error) => {
+      window.clearTimeout(timeout);
+      video.removeEventListener(event, onReady);
+      video.removeEventListener("error", onError);
+      if (error) reject(error);
+      else resolve();
+    };
+    const onReady = () => finish();
+    const onError = () => finish(new Error("Could not read the video. Try a playable MP4 or WebM file."));
+    const timeout = window.setTimeout(onError, 15000);
+    video.addEventListener(event, onReady);
+    video.addEventListener("error", onError);
+    try {
+      start();
+    } catch {
+      onError();
+    }
+  });
+}
+
 export async function processUploadedVideo(
   videoFile: File
-): Promise<{ backendReport: BackendReport, detailedReport: DetailedReport }> {
-  await initializeModels();
+): Promise<BackendReport> {
+  initialization ??= initializeModels().catch(error => {
+    initialization = undefined;
+    throw error;
+  });
+  await initialization;
   if (!emotionSession || !faceDetector) {
     throw new Error("Models are not initialized.");
   }
@@ -62,80 +92,63 @@ export async function processUploadedVideo(
   const analysisEngine = new AnalysisEngine();
   const video = document.createElement("video");
   video.preload = "auto";
-  video.src = URL.createObjectURL(videoFile);
   video.muted = true;
   video.playsInline = true;
+  const videoUrl = URL.createObjectURL(videoFile);
 
-  return new Promise((resolve, reject) => {
-    video.onloadedmetadata = () => {
-      analysisEngine.setVideoElement(video);
-      analysisEngine.startSession();
+  try {
+    await waitForVideo(video, "loadeddata", () => { video.src = videoUrl; });
+    const { duration, videoWidth, videoHeight } = video;
+    if (!Number.isFinite(duration) || duration <= 0 || !videoWidth || !videoHeight) {
+      throw new Error("Choose a video with a readable duration and picture.");
+    }
 
-      const canvas = document.createElement("canvas");
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
-      if (!ctx) return reject(new Error("Could not create canvas context."));
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+    const canvas = document.createElement("canvas");
+    canvas.width = videoWidth;
+    canvas.height = videoHeight;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("Your browser could not prepare the video for analysis.");
 
-      const duration = video.duration;
-      const interval = 1 / 15;
-      let currentTime = 0;
+    const sampleRate = 15;
+    let detectedFace = false;
+    analysisEngine.startSession();
+    for (let frame = 0; frame / sampleRate < duration; frame++) {
+      const timestamp = frame / sampleRate;
+      if (video.currentTime !== timestamp) {
+        await waitForVideo(video, "seeked", () => { video.currentTime = timestamp; });
+      }
+      ctx.drawImage(video, 0, 0, videoWidth, videoHeight);
 
-      const processNextFrame = async () => {
-        if (!faceDetector || !emotionSession) {
-            return reject(new Error("A model was lost during processing."));
-        }
+      const face = faceDetector.detect(canvas).detections[0]?.boundingBox;
+      if (!face?.width || !face.height) continue;
 
-        video.currentTime = currentTime;
-        await new Promise(res => video.onseeked = res);
-        ctx.drawImage(video, 0, 0, video.videoWidth, video.videoHeight);
+      const faceImageData = ctx.getImageData(face.originX, face.originY, face.width, face.height);
+      const tensor = preprocessForOnnx(faceImageData);
+      const results = await emotionSession.run({ [emotionSession.inputNames[0]]: tensor });
+      const logits = Array.from(results[emotionSession.outputNames[0]].data as Float32Array);
+      if (logits.length !== EMOTION_LABELS.length) {
+        throw new Error("The facial expression model returned an unexpected result.");
+      }
 
-        const detections = await faceDetector.detect(canvas);
-        if (detections.detections.length > 0) {
-          const face = detections.detections[0].boundingBox;
-          if (face) {
-            const faceImageData = ctx.getImageData(face.originX, face.originY, face.width, face.height);
-            const tensor = await preprocessForOnnx(faceImageData);
+      const maxLogit = Math.max(...logits);
+      const exps = logits.map(logit => Math.exp(logit - maxLogit));
+      const sumExps = exps.reduce((a, b) => a + b, 0);
+      analysisEngine.addTimelineEvent(timestamp, exps.map(exp => exp / sumExps));
+      detectedFace = true;
+    }
 
-            const inputName = emotionSession.inputNames[0];
-            const feeds = { [inputName]: tensor };
-            const results = await emotionSession.run(feeds);
-            const outputName = emotionSession.outputNames[0];
-            let probabilities = Array.from(results[outputName].data as Float32Array);
-
-            const maxLogit = Math.max(...probabilities);
-            const exps = probabilities.map(logit => Math.exp(logit - maxLogit));
-            const sumExps = exps.reduce((a, b) => a + b, 0);
-            probabilities = exps.map(exp => exp / sumExps);
-
-            if (probabilities.length !== EMOTION_LABELS.length) {
-              return reject(new Error(`Model output size (${probabilities.length}) does not match labels size (${EMOTION_LABELS.length}).`));
-            }
-
-            analysisEngine.addTimelineEvent(currentTime, probabilities);
-          }
-        }
-
-        currentTime += interval;
-        if (currentTime <= duration) {
-          requestAnimationFrame(processNextFrame);
-        } else {
-          const detailedReport = analysisEngine.getDetailedReport();
-          const backendReport = analysisEngine.getBackendReport();
-          URL.revokeObjectURL(video.src);
-          resolve({ backendReport, detailedReport });
-        }
-      };
-      requestAnimationFrame(processNextFrame);
-    };
-    video.onerror = () => {
-      URL.revokeObjectURL(video.src);
-      reject(new Error("There was an error loading the video file."));
-    };
-  });
+    if (!detectedFace) {
+      throw new Error("No face was detected. Try a well-lit video with the speaker's face clearly visible.");
+    }
+    return analysisEngine.getBackendReport({ durationSec: duration, fps: sampleRate });
+  } finally {
+    video.removeAttribute("src");
+    video.load();
+    URL.revokeObjectURL(videoUrl);
+  }
 }
 
-async function preprocessForOnnx(imageData: ImageData): Promise<Tensor> {
+function preprocessForOnnx(imageData: ImageData): Tensor {
     const { data, width, height } = imageData;
     const modelWidth = MODEL_INPUT_SHAPE[0];
     const modelHeight = MODEL_INPUT_SHAPE[1];

@@ -9,7 +9,7 @@ const cache = {
   lastFetched: 0,
 };
 
-const CACHE_DURATION_MS = 60 * 60 * 100000;
+const CACHE_DURATION_MS = 60 * 60 * 1000;
 
 export async function GET() {
   const now = Date.now();
@@ -18,17 +18,17 @@ export async function GET() {
     return NextResponse.json({ tip: cache.tip, fromCache: true });
   }
 
-  try {
-    const apiKey = process.env.GOOGLE_GEMINI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: "Missing GOOGLE_GEMINI_API_KEY" },
-        { status: 500 }
-      );
-    }
+  const apiKey = process.env.GOOGLE_GEMINI_API_KEY;
+  const modelName = process.env.GOOGLE_GEMINI_MODEL;
+  const fallbackTip = "Pause briefly after key points so the audience has time to absorb them.";
 
+  if (!apiKey || !modelName) {
+    return NextResponse.json({ tip: fallbackTip, fromFallback: true });
+  }
+
+  try {
     const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+    const model = genAI.getGenerativeModel({ model: modelName });
 
     const prompt =
       "Give me one short, actionable public speaking tip related to confidence, body language, or facial expressions. Keep it under 25 words.";
@@ -45,7 +45,7 @@ export async function GET() {
     const text = result?.response?.text?.().trim();
     if (!text) {
       return NextResponse.json({
-        tip: "Pause briefly after key points and smile—your face projects calm, your pause projects confidence.",
+        tip: fallbackTip,
         fromFallback: true,
       });
     }
@@ -55,19 +55,18 @@ export async function GET() {
 
     return NextResponse.json({ tip: text, fromCache: false });
 
-  } catch (err: any) {
-    console.error("[Gemini API ERROR]", err);
+  } catch {
+    console.error("Could not fetch a speaking tip from Gemini.");
 
     if (cache.tip) {
       return NextResponse.json({
         tip: cache.tip,
-        fromCache: true,
-        error: "API limit reached, serving stale tip."
+        fromCache: true
       });
     }
 
     return NextResponse.json({
-      tip: "Make eye contact for 2-3 seconds per person—short, steady contact signals confidence.",
+      tip: fallbackTip,
       fromFallback: true,
     });
   }

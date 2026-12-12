@@ -98,7 +98,7 @@ export default function PracticePage() {
     };
   }, []);
 
-  const { isLoaded: isModelLoaded, error: ferError,  isProcessing,  startProcessing, stopProcessing } = useFacialProcessor(
+  const { isLoaded: isModelLoaded, error: ferError,  isProcessing, isCameraStarting, startProcessing, stopProcessing } = useFacialProcessor(
     videoRef,
     analysisEngineRef
   );
@@ -225,15 +225,11 @@ export default function PracticePage() {
   }, [dragState, activePanelId]);
 
   useEffect(() => {
-    if (currentView === 'workspace' && !isProcessing && !hasAutoStarted.current) {
-        startProcessing();
-        hasAutoStarted.current = true;
+    if (currentView === "workspace" && isModelLoaded && !hasAutoStarted.current && videoRef.current) {
+      hasAutoStarted.current = true;
+      void startProcessing();
     }
-    else if (currentView === 'config' && isProcessing) {
-        stopProcessing();
-        hasAutoStarted.current = false;
-    }
-  }, [currentView, isProcessing, startProcessing, stopProcessing]);
+  }, [currentView, isModelLoaded, startProcessing]);
 
   const resetWorkspace = () => {
     const panelComponents: PanelComponentMap = {
@@ -277,7 +273,9 @@ export default function PracticePage() {
   };
 
   const handleBackToConfig = () => {
-    if (isSessionActive) stopSession();
+    if (isSessionActive) void stopSession();
+    stopProcessing();
+    hasAutoStarted.current = false;
     setCurrentView("config");
   };
 
@@ -290,21 +288,21 @@ export default function PracticePage() {
   };
 
   const startSession = () => {
-    console.log("[Practice Page] startsession function called.");
-    if (!videoRef.current?.srcObject) {
+    if (!isProcessing || !videoRef.current?.srcObject) {
       toast({
-      title: "current password mismatch",
-      description: "Error pawwwed",
-      variant: "destructive"
-      })
+        title: "Camera is off",
+        description: "Turn on your camera before starting a practice session.",
+        variant: "destructive",
+      });
       return;
     }
 
+    hasStopped.current = false;
+    const minutes = practiceTime > 0 ? practiceTime : Number.parseInt(customTime, 10) || 0;
+    setTimeRemaining(minutes * 60);
+    analysisEngineRef.current.setScenario(selectedScenario);
     analysisEngineRef.current.startSession();
-
-
     setIsSessionActive(true);
-    console.log("DEBUG: UI Session started.");
   };
 
   const stopSession = async () => {
@@ -324,10 +322,6 @@ export default function PracticePage() {
       const detailedReport = analysisEngineRef.current.getDetailedReport();
       const backendReport = analysisEngineRef.current.getBackendReport();
 
-      if (!backendReport || (backendReport as any).error) {
-        throw new Error((backendReport as any).error || "Failed to generate backend report.");
-      }
-
       const finalReport = generateUnifiedFeedbackReport(backendReport, detailedReport, selectedGoals, selectedScenario);
 
       const dataToSave = {
@@ -344,15 +338,12 @@ export default function PracticePage() {
 
       router.push("/dashboard/feedback");
 
-    } catch (error: any) {
-      console.error("DEBUG: An error occurred in stopSession handler:", error);
+    } catch (error) {
       toast({
         title: "Analysis Failed",
-        description: error.message || "Could not save your session data.",
-        variant: "destructive"
+        description: error instanceof Error ? error.message : "Could not save your session data.",
+        variant: "destructive",
       });
-      hasStopped.current = false;
-      setIsAnalyzing(false);
     } finally {
       setIsAnalyzing(false);
     }
@@ -673,7 +664,8 @@ export default function PracticePage() {
 
             <Separator orientation="vertical" className="h-6" />
 
-            <Button variant={isProcessing ? "default" : "outline"} size="sm" onClick={isProcessing ? stopProcessing : startProcessing}>
+            {ferError && <p role="alert" className="text-sm text-destructive">{ferError}</p>}
+            <Button variant={isProcessing ? "default" : "outline"} size="sm" disabled={!isModelLoaded || isCameraStarting} onClick={isProcessing ? stopProcessing : startProcessing}>
                 {isProcessing ? <CameraOff className="w-4 h-4" /> : <Camera className="w-4 h-4" />}
             </Button>
 

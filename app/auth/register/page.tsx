@@ -35,7 +35,7 @@ interface RegisterFormData {
   email: string;
   password: string;
   confirmPassword: string;
-  agreeToTerms: boolean;
+  acknowledgeDataUse: boolean;
   subscribeNewsletter: boolean;
 }
 
@@ -49,7 +49,7 @@ export default function RegisterPage() {
     email: "",
     password: "",
     confirmPassword: "",
-    agreeToTerms: false,
+    acknowledgeDataUse: false,
     subscribeNewsletter: false,
   });
   const [error, setError] = useState<string | null>(null);
@@ -81,8 +81,8 @@ export default function RegisterPage() {
 
     setError(null);
 
-    if (!formData.agreeToTerms) {
-      setError("You must agree to the terms and conditions.");
+    if (!formData.acknowledgeDataUse) {
+      setError("Please confirm that you understand how Oratory uses your data.");
       return;
     }
     if (formData.password !== formData.confirmPassword) {
@@ -109,10 +109,8 @@ export default function RegisterPage() {
           subscribedToNewsletter: formData.subscribeNewsletter,
           createdAt: serverTimestamp(),
         });
-        console.log("User document created in Firestore for:", user.uid);
       }
 
-      console.log("User registered:", user);
       router.push("/dashboard");
 
     } catch (err: any) {
@@ -238,6 +236,7 @@ export default function RegisterPage() {
 
             {/* Registration Form */}
             <form onSubmit={handleSubmit} className="space-y-4">
+              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="firstName" className="text-brand-700 dark:text-brand-200">
@@ -361,7 +360,7 @@ export default function RegisterPage() {
                   </Button>
                 </div>
                 {formData.confirmPassword && formData.password !== formData.confirmPassword && (
-                  <p className="text-xs text-red-500">Passwords don't match</p>
+                  <p className="text-xs text-red-500">Passwords don&apos;t match</p>
                 )}
                 {formData.confirmPassword && formData.password === formData.confirmPassword && (
                   <div className="flex items-center space-x-1 text-xs text-green-600">
@@ -374,21 +373,14 @@ export default function RegisterPage() {
               <div className="space-y-3">
                 <div className="flex items-start space-x-2">
                   <Checkbox
-                    id="terms"
-                    checked={formData.agreeToTerms}
-                    onCheckedChange={(checked) => setFormData({...formData, agreeToTerms: checked as boolean})}
+                    id="data-use"
+                    checked={formData.acknowledgeDataUse}
+                    onCheckedChange={(checked) => setFormData({...formData, acknowledgeDataUse: checked as boolean})}
                     className="border-brand-300 data-[state=checked]:bg-brand-600 data-[state=checked]:border-brand-600 mt-0.5"
                     required
                   />
-                  <Label htmlFor="terms" className="text-sm text-brand-600 dark:text-brand-300 leading-relaxed">
-                    I agree to the{" "}
-                    <Link href="/terms" className="text-brand-600 hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300 underline">
-                      Terms of Service
-                    </Link>{" "}
-                    and{" "}
-                    <Link href="/privacy" className="text-brand-600 hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300 underline">
-                      Privacy Policy
-                    </Link>
+                  <Label htmlFor="data-use" className="text-sm text-brand-600 dark:text-brand-300 leading-relaxed">
+                    I understand that Oratory processes videos in my browser and stores my account and feedback reports in Firebase.
                   </Label>
                 </div>
 
@@ -408,7 +400,7 @@ export default function RegisterPage() {
               <Button
                 type="submit"
                 className="w-full bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-700 hover:to-brand-600 text-white shadow-lg hover:shadow-xl transition-all duration-200"
-                disabled={isLoading || !formData.agreeToTerms}
+                disabled={isLoading || !formData.acknowledgeDataUse}
               >
                 {isLoading ? (
                   <div className="flex items-center space-x-2">
